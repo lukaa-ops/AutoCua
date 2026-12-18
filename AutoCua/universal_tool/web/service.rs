@@ -5,9 +5,10 @@
 //! (crate::universal_tool::web::service::WebService). It routes a query to
 //! the agent's own provider. The searches sit beside this file, one file
 //! each (anthropic.rs, chatgpt.rs, google_search.rs, groq_search.rs,
-//! openrouter.rs, perplexity_search.rs, specstream_search.rs), with web.md,
-//! their system prompt; the providers with no web-search API go to
-//! SpecStream when SPECSTREAM_API_KEY is set or to the headless browser agent
+//! openrouter.rs, perplexity_search.rs, specstream_search.rs,
+//! webrouter_search.rs), with web.md, their system prompt; the providers with
+//! no web-search API go to SpecStream when SPECSTREAM_API_KEY is set, to
+//! WebRouter when WEBROUTER_SEARCH is on, or to the headless browser agent
 //! instead (web_agent.rs). Either way the answer is the text
 //! `{\ntool: web,\nstatus: ...}`, which the controller reports as the tool's
 //! result.
@@ -42,6 +43,7 @@ use super::groq_search::web_search as groq_web_search;
 use super::openrouter::web_search as openrouter_web_search;
 use super::perplexity_search::web_search as perplexity_web_search;
 use super::specstream_search::web_search as specstream_web_search;
+use super::webrouter_search::web_search as webrouter_web_search;
 use super::web_agent::{web_search as web_agent_web_search, Failure};
 
 /// Providers with no native web-search API: the query goes to SpecStream
@@ -220,6 +222,28 @@ fn find_specstream_key(py: Python<'_>) -> PyResult<Option<String>> {
     Ok(if key.is_empty() { None } else { Some(key.to_owned()) })
 }
 
+/// Whether WEBROUTER_SEARCH is on ("1", "true", "yes" or "on", any case),
+/// read like the SpecStream key: the environment, then the .env the app's
+/// Settings writes. Off when unset or when the .env cannot be read.
+fn webrouter_enabled(py: Python<'_>) -> PyResult<bool> {
+    let mut value = py.import("os")?.call_method1("getenv", ("WEBROUTER_SEARCH",))?;
+    if !value.is_truthy()? {
+        let saved = import_from(py, "AutoCua", "read_env")
+            .and_then(|read_env| read_env.call0())
+            .and_then(|keys| keys.call_method1("get", ("WEBROUTER_SEARCH",)));
+        value = match saved {
+            Ok(saved) => saved,
+            Err(e) if e.is_instance_of::<PyException>(py) => return Ok(false),
+            Err(e) => return Err(e),
+        };
+    }
+    if value.is_none() {
+        return Ok(false);
+    }
+    let text: String = value.extract()?;
+    Ok(matches!(text.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+}
+
 /// Keyword arguments from a JSON literal: the same Python values the Mac
 /// call's literals make (str, int, float, bool, None, list, dict), in the
 /// same order. A value the caller gave (the query, a key, the model) is a
@@ -370,6 +394,20 @@ impl WebService {
         // Single attempt: a browse run is minutes long, and the browser
         // agent's own LLM manager already retries each call.
         if is_fallback_provider && specstream_key.is_none() {
+            // Opt-in keyless search (WEBROUTER_SEARCH): one attempt, since
+            // WebRouter already moves to its next backend when one fails. On
+            // an error (the package not installed, or every backend failing)
+            // the browser agent runs as before.
+            if webrouter_enabled(py)? {
+                match webrouter_web_search(py, query) {
+                    Ok(result) => return fill(py, SUCCESS, (query, result)),
+                    Err(e) if !e.is_instance_of::<PyException>(py) => return Err(e),
+                    Err(e) => {
+                        let line = service_error(py, &e)?.add(" (falling back to the browser agent)")?;
+                        print_line(py, &line)?;
+                    }
+                }
+            }
             return self.search_via_web_agent(py, query);
         }
 

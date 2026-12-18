@@ -597,6 +597,9 @@ Settings → API Keys is used too, after `.env`.
 Together has no native web search. When `SPECSTREAM_API_KEY` is set in `.env` or
 Settings -> API Keys, the `web` tool queries SpecStream's Search API
 (`https://api.specstream.ai/v1/web-search`) directly (`AutoCua/universal_tool/web/specstream_search.rs`).
+With no SpecStream key and `WEBROUTER_SEARCH=1` (WebRouter installed, Python 3.11+),
+it searches WebRouter's keyless backends (`AutoCua/universal_tool/web/webrouter_search.rs`)
+and falls back to the browser agent if that fails.
 Otherwise, when an agent calls the `web` tool with `provider="together"`, the
 query is handed to the **browser agent** (`AutoCua/browser`) running **headless on
 the same model**, and its final `done` report comes back as the web result. Expect

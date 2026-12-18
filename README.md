@@ -1264,6 +1264,7 @@ agent: computer use on macOS, Windows and Linux, the iPhone and Android agents, 
 > browser agent running headless on its own dedicated port and profile, capped at 15 minutes,
 > and returns its report. Expect that step to take minutes rather than seconds.
 > Set `SPECSTREAM_API_KEY` in `.env` or Settings to route those `web` calls through [SpecStream](https://specstream.ai) (`GET https://api.specstream.ai/v1/web-search`) instead.
+> Or, with no key, set `WEBROUTER_SEARCH=1` in `.env` and install [WebRouter](https://github.com/Nimbleway/webrouter) (`pip install "webrouter>=0.19,<0.20"`, Python 3.11+) to search its keyless backends first (queries go to Nimble first, then the next keyless backend in its order); if it fails, the browser agent runs as before.
 
 ---
 
